@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: abhiflow
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: TZ
+        value: Asia/Kolkata
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: BACKUP_URL
+        sync: false
+      - key: BACKUP_KEY
+        sync: false

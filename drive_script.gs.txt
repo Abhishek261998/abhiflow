@@ -1,0 +1,9 @@
+const KEY = 'CHANGE-THIS-SECRET';
+function doPost(e) {
+  const b = JSON.parse(e.postData.contents);
+  if (b.key !== KEY) return ContentService.createTextOutput('DENIED');
+  const it = DriveApp.getFoldersByName('AbhiFlow Backups');
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('AbhiFlow Backups');
+  folder.createFile(Utilities.newBlob(Utilities.base64Decode(b.data), 'application/octet-stream', b.name));
+  return ContentService.createTextOutput('OK');
+}

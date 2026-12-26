@@ -1,0 +1,45 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AbhiFlow</title>
+<link rel="stylesheet" href="/s/theme.css?v=2"><link rel="icon" href="/s/icon-64.png"><link rel="apple-touch-icon" href="/s/icon-192.png"><link rel="manifest" href="/s/manifest.json"><meta name="theme-color" content="#0b1a4a"></head><body>
+<div id="login" style="max-width:380px;margin:12vh auto" class="card"><img src="/s/logo.png" alt="AbhiFlow" style="width:100%">
+<input id="u" placeholder="Username" style="width:100%;margin:4px 0"><input id="p" type="password" placeholder="Password" style="width:100%;margin:4px 0">
+<button onclick="login()" style="width:100%">Sign in</button><p id="err"></p></div>
+<div id="app" class="hide"><header><img src="/s/icon-64.png" alt="AbhiFlow" class="mark"><b id="shop">AbhiFlow</b><span id="tabs"></span><span id="who" style="color:var(--mut)"></span><button class="g" onclick="logout()">Logout</button></header><main id="main"></main></div>
+<script src="/extra.js"></script>
+<script>
+let PAIRS={pairs:{},best:[]},T=null,ROLE='',S={},P=[],cart={},tab='pos';
+const $=id=>document.getElementById(id),m=n=>'₹'+(+n).toFixed(2);
+async function api(path,method='GET',body){const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+T},body:body?JSON.stringify(body):undefined});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Error');return d}
+async function login(){try{const d=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('u').value,password:$('p').value})});
+ const j=await d.json();if(!d.ok)throw new Error(j.detail);T=j.token;ROLE=j.role;$('who').textContent=j.username+' ('+j.role+')';$('login').classList.add('hide');$('app').classList.remove('hide');
+ sessionStorage.af=JSON.stringify(j);await start(j)}catch(e){$('err').textContent=e.message}}
+async function start(j){T=j.token;ROLE=j.role;S=await api('/settings');$('who').textContent=j.username+' ('+j.role+')';$('shop').textContent=S.shop_name;$('login').classList.add('hide');$('app').classList.remove('hide');go('pos')}
+async function logout(){await api('/logout','POST').catch(()=>{});sessionStorage.clear();location.reload()}
+function go(t){tab=t;const tabs=[['pos','POS']].concat(ROLE=='owner'?[['menu','Menu'],['inv','Inventory'],['dash','Dashboard'],['ai','✨ AI'],['cust','Customers']]:[['inv','Stock']]);
+ $('tabs').innerHTML=tabs.map(([k,l])=>`<button class="${k==tab?'on':'g'}" onclick="go('${k}')">${l}</button> `).join('');({pos,menu,inv,dash,ai,cust})[t]()}
+async function pos(){P=await api('/products');PAIRS=await api('/ai/pairs').catch(()=>({pairs:{},best:[]}));const cats=[...new Set(P.map(p=>p.category))];
+ $('main').innerHTML=`<div class="pos"><div>${cats.map(c=>`<h4>${esc(c)}</h4><div class="grid">${P.filter(p=>p.category==c).map(p=>`<div class="tile" onclick="add(${p.id})"><b>${esc(p.name)}</b><br>${m(p.price)}</div>`).join('')}</div>`).join('')}</div>
+ <div class="card"><h3>Cart</h3><div id="cart"></div><hr><label>Type <select id="ot"><option>takeaway</option><option>dine-in</option></select></label>
+ <label> Pay <select id="pay"><option>cash</option><option>upi</option><option>card</option></select></label><p><label>Discount ₹ <input id="disc" type="number" value="0" min="0" style="width:90px" oninput="draw()"></label></p>
+ <p><input id="cn" placeholder="Customer name (optional)"> <input id="cp" placeholder="Phone"></p><div id="sug"></div><div id="tot"></div><button id="ok" onclick="checkout()" style="width:100%;margin-top:8px">Confirm & Print Receipt</button><p id="msg" style="color:#c0392b"></p></div></div>`;draw()}
+function add(id){cart[id]=(cart[id]||0)+1;draw()}function chg(id,d){cart[id]+=d;if(cart[id]<=0)delete cart[id];draw()}
+function draw(){sug();let sub=0;for(const id in cart)if(!P.some(x=>x.id==id))delete cart[id];$('cart').innerHTML=Object.entries(cart).map(([id,q])=>{const p=P.find(x=>x.id==id);sub+=p.price*q;return`<div style="display:flex;gap:6px;margin:4px 0"><span style="flex:1">${esc(p.name)}</span><button class="g" onclick="chg(${id},-1)">−</button>${q}<button class="g" onclick="chg(${id},1)">+</button><span>${m(p.price*q)}</span></div>`}).join('')||'<i>Tap items to add</i>';
+ const d=Math.min(+($('disc')?.value||0),sub),tax=(sub-d)*S.tax_percent/100;$('tot').innerHTML=`Subtotal ${m(sub)}<br>Tax (${S.tax_percent}%) ${m(tax)}<br><b>Total ${m(sub-d+tax)}</b>`}
+async function checkout(){const k=$('ok');k.disabled=true;try{const o=await api('/orders','POST',{items:Object.entries(cart).map(([id,q])=>({product_id:+id,qty:q})),order_type:$('ot').value,payment:$('pay').value,discount:+$('disc').value||0,customer:$('cn').value,phone:$('cp').value});
+ cart={};await pos();showBill(o)}catch(e){$('msg').textContent=e.message;k.disabled=false}}
+async function inv(){const I=await api('/ingredients');const own=ROLE=='owner';
+ $('main').innerHTML=`<div class="card"><h3>Inventory</h3><table><tr><th>Item<th>Stock<th>Reorder<th>${own?'Adjust (+/−)':''}</tr>${I.map(i=>`<tr><td>${esc(i.name)}<td class="${i.low?'low':''}">${i.stock} ${esc(i.unit)}${i.low?' ⚠ LOW':''}<td>${i.reorder}<td>${own?`<input id="a${i.id}" type="number" style="width:90px" placeholder="qty"> <button onclick="adj(${i.id})">Save</button>`:''}</tr>`).join('')}</table></div>
+ ${own?`<div class="card"><h4>Add ingredient</h4><input id="n" placeholder="Name"> <input id="un" placeholder="unit" style="width:70px"> <input id="st" type="number" placeholder="stock" style="width:90px"> <input id="ro" type="number" placeholder="reorder" style="width:90px"> <button onclick="addIng()">Add</button></div>`:''}`}
+async function adj(id){const v=+$('a'+id).value;if(!v)return;try{await api(`/ingredients/${id}/adjust`,'POST',{change:v,reason:'manual adjustment / wastage'});inv()}catch(e){alert(e.message)}}
+async function addIng(){try{await api('/ingredients','POST',{name:$('n').value,unit:$('un').value||'pcs',stock:+$('st').value||0,reorder:+$('ro').value||0});inv()}catch(e){alert(e.message)}}
+async function menu(){P=await api('/products');const I=await api('/ingredients');
+ $('main').innerHTML=`<div class="card"><h3>Menu</h3><table><tr><th>Item<th>Category<th>Price<th>Recipe<th></tr>${P.map(p=>`<tr><td>${esc(p.name)}<td>${esc(p.category)}<td>${m(p.price)}<td>${p.recipe.map(r=>esc(r.name)+' '+r.qty).join(', ')}<td><button class="g" onclick="delP(${p.id})">Remove</button></tr>`).join('')}</table></div>
+ <div class="card"><h4>Add item</h4><input id="pn" placeholder="Name"> <input id="pc" placeholder="Category"> <input id="pp" type="number" placeholder="Price" style="width:90px">
+ <p>Recipe per cup (optional): ${I.map(i=>`<label style="margin-right:10px">${esc(i.name)} <input id="r${i.id}" type="number" style="width:70px"></label>`).join('')}</p><button onclick="addP()">Add</button></div>
+ ${settingsCard()}`;window._I=I}
+async function addP(){try{await api('/products','POST',{name:$('pn').value,category:$('pc').value||'General',price:+$('pp').value,recipe:window._I.filter(i=>+$('r'+i.id).value>0).map(i=>({ingredient_id:i.id,qty:+$('r'+i.id).value}))});menu()}catch(e){alert(e.message)}}
+async function delP(id){await api('/products/'+id,'DELETE');menu()}
+$('p').addEventListener('keydown',e=>e.key=='Enter'&&login());
+if(sessionStorage.af)start(JSON.parse(sessionStorage.af)).catch(()=>{sessionStorage.clear();location.reload()});
+</script><script src="/s/v4.js"></script></body></html>
